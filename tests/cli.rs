@@ -84,3 +84,46 @@ fn bad_usage_prints_help_and_exits_2() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"));
     }
 }
+
+#[test]
+fn add_with_due_date_and_list_shows_it() {
+    let f = TempFile::new("due");
+    let out = f.run(&["add", "buy", "--due", "2027-01-15", "milk"]);
+    assert!(out.status.success());
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: buy milk (due 2027-01-15)\n"
+    );
+}
+
+#[test]
+fn due_flag_can_come_first_and_leap_day_works() {
+    let f = TempFile::new("due_first");
+    assert!(f
+        .run(&["add", "--due", "2028-02-29", "party"])
+        .status
+        .success());
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: party (due 2028-02-29)\n");
+}
+
+#[test]
+fn invalid_due_date_is_an_error_and_adds_nothing() {
+    let f = TempFile::new("bad_due");
+    let out = f.run(&["add", "buy milk", "--due", "2027-02-30"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("2027-02-30"));
+    assert_eq!(stdout(&f.run(&["list"])), "no tasks\n");
+}
+
+#[test]
+fn due_without_a_value_is_bad_usage() {
+    let f = TempFile::new("due_missing");
+    assert_eq!(f.run(&["add", "x", "--due"]).status.code(), Some(2));
+}
+
+#[test]
+fn old_task_files_still_load() {
+    let f = TempFile::new("old_file");
+    fs::write(&f.0, "1\t0\tbuy milk\n").unwrap();
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: buy milk\n");
+}

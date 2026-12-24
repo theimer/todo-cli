@@ -1,7 +1,8 @@
 //! A tiny to-do list library used by the `todo` CLI.
 //!
 //! Tasks are stored as plain text, one task per line:
-//! `id<TAB>done<TAB>title`, where `done` is `0` or `1`.
+//! `id<TAB>done<TAB>title`, where `done` is `0` or `1`. A task with a due
+//! date has a fourth field, `YYYY-MM-DD`. Lines without it still load.
 
 use std::fmt;
 
@@ -10,11 +11,13 @@ pub struct Task {
     pub id: usize,
     pub title: String,
     pub done: bool,
+    pub due: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum TodoError {
     EmptyTitle,
+    InvalidDate(String),
     NotFound(usize),
     Parse { line: usize, reason: String },
 }
@@ -23,6 +26,9 @@ impl fmt::Display for TodoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TodoError::EmptyTitle => write!(f, "task title cannot be empty"),
+            TodoError::InvalidDate(d) => {
+                write!(f, "'{d}' is not a valid date (use YYYY-MM-DD)")
+            }
             TodoError::NotFound(id) => write!(f, "no task with id {id}"),
             TodoError::Parse { line, reason } => {
                 write!(f, "could not read task file at line {line}: {reason}")
@@ -32,6 +38,36 @@ impl fmt::Display for TodoError {
 }
 
 impl std::error::Error for TodoError {}
+
+/// Checks that `s` is a real calendar date in `YYYY-MM-DD` form.
+pub fn validate_date(s: &str) -> Result<(), TodoError> {
+    let bad = || TodoError::InvalidDate(s.to_string());
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return Err(bad());
+    }
+    let digits = |r: std::ops::Range<usize>| -> Result<u32, TodoError> {
+        let part = &b[r];
+        if part.iter().all(u8::is_ascii_digit) {
+            Ok(part.iter().fold(0, |n, d| n * 10 + u32::from(d - b'0')))
+        } else {
+            Err(bad())
+        }
+    };
+    let (year, month, day) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return Err(bad()),
+    };
+    if day < 1 || day > max_day {
+        return Err(bad());
+    }
+    Ok(())
+}
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct TodoList {
@@ -46,6 +82,15 @@ impl TodoList {
     /// Adds a task and returns its id. Tabs and newlines in the title
     /// become spaces so they can't break the file format.
     pub fn add(&mut self, title: &str) -> Result<usize, TodoError> {
+        self.add_with_due(title, None)
+    }
+
+    /// Like `add`, with an optional `YYYY-MM-DD` due date. An invalid date
+    /// is an error and nothing is added.
+    pub fn add_with_due(&mut self, title: &str, due: Option<&str>) -> Result<usize, TodoError> {
+        if let Some(d) = due {
+            validate_date(d)?;
+        }
         let title: String = title
             .chars()
             .map(|c| {
@@ -65,6 +110,7 @@ impl TodoList {
             id,
             title: title.to_string(),
             done: false,
+            due: due.map(str::to_string),
         });
         Ok(id)
     }
@@ -95,7 +141,10 @@ impl TodoList {
     pub fn to_text(&self) -> String {
         self.tasks
             .iter()
-            .map(|t| format!("{}\t{}\t{}\n", t.id, u8::from(t.done), t.title))
+            .map(|t| match &t.due {
+                Some(d) => format!("{}\t{}\t{}\t{}\n", t.id, u8::from(t.done), t.title, d),
+                None => format!("{}\t{}\t{}\n", t.id, u8::from(t.done), t.title),
+            })
             .collect()
     }
 
@@ -109,7 +158,7 @@ impl TodoList {
                 line: i + 1,
                 reason: reason.to_string(),
             };
-            let mut parts = line.splitn(3, '\t');
+            let mut parts = line.splitn(4, '\t');
             let id = parts
                 .next()
                 .and_then(|s| s.parse::<usize>().ok())
@@ -120,10 +169,18 @@ impl TodoList {
                 _ => return Err(err("done must be 0 or 1")),
             };
             let title = parts.next().ok_or_else(|| err("missing title"))?;
+            let due = match parts.next() {
+                Some(d) => {
+                    validate_date(d).map_err(|_| err("bad due date"))?;
+                    Some(d.to_string())
+                }
+                None => None,
+            };
             tasks.push(Task {
                 id,
                 title: title.to_string(),
                 done,
+                due,
             });
         }
         Ok(Self { tasks })
@@ -200,5 +257,62 @@ mod tests {
                 reason: "done must be 0 or 1".to_string()
             })
         );
+    }
+
+    #[test]
+    fn valid_dates_are_accepted_including_leap_days() {
+        for d in ["2027-01-15", "2028-02-29", "2000-02-29", "2027-12-31"] {
+            assert_eq!(validate_date(d), Ok(()), "{d}");
+        }
+    }
+
+    #[test]
+    fn invalid_dates_are_rejected() {
+        for d in [
+            "2027-02-30",
+            "2027-02-29",
+            "2100-02-29",
+            "2027-13-01",
+            "2027-00-10",
+            "2027-04-31",
+            "2027-01-00",
+            "2027-1-15",
+            "27-01-15",
+            "2027/01/15",
+            "2027-01-1a",
+            "",
+            "+027-01-15",
+        ] {
+            assert_eq!(
+                validate_date(d),
+                Err(TodoError::InvalidDate(d.to_string())),
+                "{d}"
+            );
+        }
+    }
+
+    #[test]
+    fn add_with_due_stores_date_and_rejects_bad_ones() {
+        let mut list = TodoList::new();
+        assert_eq!(list.add_with_due("a", Some("2028-02-29")), Ok(1));
+        assert_eq!(list.tasks()[0].due.as_deref(), Some("2028-02-29"));
+        assert!(list.add_with_due("b", Some("2027-02-30")).is_err());
+        assert_eq!(list.tasks().len(), 1);
+    }
+
+    #[test]
+    fn due_dates_survive_a_round_trip() {
+        let mut list = TodoList::new();
+        list.add_with_due("a", Some("2027-01-15")).unwrap();
+        list.add("b").unwrap();
+        let restored = TodoList::from_text(&list.to_text()).unwrap();
+        assert_eq!(restored, list);
+    }
+
+    #[test]
+    fn old_three_field_files_still_load() {
+        let list = TodoList::from_text("1\t0\tbuy milk\n2\t1\twalk dog\n").unwrap();
+        assert_eq!(list.tasks()[0].due, None);
+        assert_eq!(list.tasks()[1].title, "walk dog");
     }
 }

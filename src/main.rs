@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use todo::TodoList;
 
 const USAGE: &str = "usage:
-  todo add <title...>   add a task
+  todo add <title...> [--due YYYY-MM-DD]   add a task
   todo list             show all tasks
   todo done <id>        mark a task done
   todo rm <id>          remove a task
@@ -49,7 +49,20 @@ fn run(args: &[String]) -> Result<(), Failure> {
 
     match args.first().map(String::as_str) {
         Some("add") if args.len() > 1 => {
-            let id = list.add(&args[1..].join(" "))?;
+            let mut words = Vec::new();
+            let mut due: Option<&str> = None;
+            let mut rest = args[1..].iter();
+            while let Some(a) = rest.next() {
+                if a == "--due" {
+                    match rest.next() {
+                        Some(d) if due.is_none() => due = Some(d),
+                        _ => return Err(Failure::Usage),
+                    }
+                } else {
+                    words.push(a.as_str());
+                }
+            }
+            let id = list.add_with_due(&words.join(" "), due)?;
             fs::write(&path, list.to_text())?;
             println!("added task {id}");
         }
@@ -59,7 +72,10 @@ fn run(args: &[String]) -> Result<(), Failure> {
             }
             for t in list.tasks() {
                 let mark = if t.done { "x" } else { " " };
-                println!("[{mark}] {}: {}", t.id, t.title);
+                match &t.due {
+                    Some(d) => println!("[{mark}] {}: {} (due {d})", t.id, t.title),
+                    None => println!("[{mark}] {}: {}", t.id, t.title),
+                }
             }
         }
         Some(cmd @ ("done" | "rm")) if args.len() == 2 => {
