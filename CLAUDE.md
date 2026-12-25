@@ -28,6 +28,10 @@ software factory, so following these rules matters more than speed.
 
 ## Pull requests
 
+When you finish work on an issue, open the pull request yourself with
+`gh pr create --base main`, instead of only posting a "Create PR" link.
+Put `Closes #<issue number>` in the description. Never merge it yourself.
+
 In the PR description, include:
 1. What changed and why, in two or three sentences.
 2. How you tested it.
