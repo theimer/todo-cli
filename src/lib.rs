@@ -147,8 +147,28 @@ impl TodoList {
         Ok(self.tasks.remove(index))
     }
 
+    /// Removes every completed task and returns how many were removed.
+    /// Remaining tasks keep their ids.
+    pub fn clear_done(&mut self) -> usize {
+        let before = self.tasks.len();
+        self.tasks.retain(|t| !t.done);
+        before - self.tasks.len()
+    }
+
     pub fn tasks(&self) -> &[Task] {
         &self.tasks
+    }
+
+    /// Tasks ordered by due date, earliest first. Tasks without a due date
+    /// come last, and ties are ordered by id.
+    pub fn sorted_by_due(&self) -> Vec<&Task> {
+        let mut tasks: Vec<&Task> = self.tasks.iter().collect();
+        // `YYYY-MM-DD` strings sort the same as the dates they represent.
+        tasks.sort_by(|a, b| {
+            let key = |t: &Task| (t.due.is_none(), t.due.clone(), t.id);
+            key(a).cmp(&key(b))
+        });
+        tasks
     }
 
     pub fn to_text(&self) -> String {
@@ -343,6 +363,42 @@ mod tests {
         list.add("b").unwrap();
         let restored = TodoList::from_text(&list.to_text()).unwrap();
         assert_eq!(restored, list);
+    }
+
+    #[test]
+    fn sorted_by_due_orders_earliest_first_undated_last_ties_by_id() {
+        let mut list = TodoList::new();
+        list.add("no date 1").unwrap();
+        list.add_with_due("late", Some("2028-01-01")).unwrap();
+        list.add_with_due("early", Some("2027-01-01")).unwrap();
+        list.add("no date 2").unwrap();
+        list.add_with_due("tie", Some("2027-01-01")).unwrap();
+        let ids: Vec<usize> = list.sorted_by_due().iter().map(|t| t.id).collect();
+        assert_eq!(ids, vec![3, 5, 2, 1, 4]);
+        // The list itself stays in id order.
+        let plain: Vec<usize> = list.tasks().iter().map(|t| t.id).collect();
+        assert_eq!(plain, vec![1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn clear_done_removes_only_completed_tasks_and_keeps_ids() {
+        let mut list = TodoList::new();
+        list.add("a").unwrap();
+        list.add("b").unwrap();
+        list.add("c").unwrap();
+        list.complete(1).unwrap();
+        list.complete(3).unwrap();
+        assert_eq!(list.clear_done(), 2);
+        assert_eq!(list.tasks().len(), 1);
+        assert_eq!(list.tasks()[0].id, 2);
+    }
+
+    #[test]
+    fn clear_done_with_nothing_completed_removes_nothing() {
+        let mut list = TodoList::new();
+        list.add("a").unwrap();
+        assert_eq!(list.clear_done(), 0);
+        assert_eq!(list.tasks().len(), 1);
     }
 
     #[test]

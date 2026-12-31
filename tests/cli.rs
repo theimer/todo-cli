@@ -62,6 +62,37 @@ fn rm_removes_the_task() {
 }
 
 #[test]
+fn clear_done_removes_completed_tasks_and_keeps_ids() {
+    let f = TempFile::new("clear_done");
+    f.run(&["add", "a"]);
+    f.run(&["add", "b"]);
+    f.run(&["add", "c"]);
+    f.run(&["done", "1"]);
+    f.run(&["done", "3"]);
+    let out = f.run(&["clear-done"]);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), "removed 2 tasks\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 2: b\n");
+}
+
+#[test]
+fn clear_done_with_no_completed_tasks_removes_zero() {
+    let f = TempFile::new("clear_done_none");
+    f.run(&["add", "a"]);
+    let out = f.run(&["clear-done"]);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), "removed 0 tasks\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: a\n");
+}
+
+#[test]
+fn usage_lists_clear_done() {
+    let f = TempFile::new("usage_clear_done");
+    let out = f.run(&[]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("clear-done"));
+}
+
+#[test]
 fn empty_list_says_so() {
     let f = TempFile::new("empty");
     assert_eq!(stdout(&f.run(&["list"])), "no tasks\n");
@@ -119,6 +150,43 @@ fn invalid_due_date_is_an_error_and_adds_nothing() {
 fn due_without_a_value_is_bad_usage() {
     let f = TempFile::new("due_missing");
     assert_eq!(f.run(&["add", "x", "--due"]).status.code(), Some(2));
+}
+
+#[test]
+fn list_sort_due_orders_by_date_undated_last_ties_by_id() {
+    let f = TempFile::new("sort_due");
+    f.run(&["add", "none"]);
+    f.run(&["add", "late", "--due", "2028-01-01"]);
+    f.run(&["add", "early", "--due", "2027-01-01"]);
+    f.run(&["add", "tie", "--due", "2027-01-01"]);
+    assert_eq!(
+        stdout(&f.run(&["list", "--sort", "due"])),
+        "[ ] 3: early (due 2027-01-01)\n\
+         [ ] 4: tie (due 2027-01-01)\n\
+         [ ] 2: late (due 2028-01-01)\n\
+         [ ] 1: none\n"
+    );
+}
+
+#[test]
+fn plain_list_stays_in_id_order() {
+    let f = TempFile::new("plain_order");
+    f.run(&["add", "late", "--due", "2028-01-01"]);
+    f.run(&["add", "early", "--due", "2027-01-01"]);
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: late (due 2028-01-01)\n[ ] 2: early (due 2027-01-01)\n"
+    );
+}
+
+#[test]
+fn unknown_sort_key_is_bad_usage_and_usage_mentions_sort_due() {
+    let f = TempFile::new("bad_sort");
+    for args in [&["list", "--sort", "foo"][..], &["list", "--sort"]] {
+        let out = f.run(args);
+        assert_eq!(out.status.code(), Some(2), "args: {args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--sort due"));
+    }
 }
 
 #[test]
