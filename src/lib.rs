@@ -134,6 +134,14 @@ impl TodoList {
         Ok(self.tasks.remove(index))
     }
 
+    /// Removes every completed task and returns how many were removed.
+    /// Remaining tasks keep their ids.
+    pub fn clear_done(&mut self) -> usize {
+        let before = self.tasks.len();
+        self.tasks.retain(|t| !t.done);
+        before - self.tasks.len()
+    }
+
     pub fn tasks(&self) -> &[Task] {
         &self.tasks
     }
@@ -307,6 +315,27 @@ mod tests {
         list.add("b").unwrap();
         let restored = TodoList::from_text(&list.to_text()).unwrap();
         assert_eq!(restored, list);
+    }
+
+    #[test]
+    fn clear_done_removes_only_completed_tasks_and_keeps_ids() {
+        let mut list = TodoList::new();
+        list.add("a").unwrap();
+        list.add("b").unwrap();
+        list.add("c").unwrap();
+        list.complete(1).unwrap();
+        list.complete(3).unwrap();
+        assert_eq!(list.clear_done(), 2);
+        assert_eq!(list.tasks().len(), 1);
+        assert_eq!(list.tasks()[0].id, 2);
+    }
+
+    #[test]
+    fn clear_done_with_nothing_completed_removes_nothing() {
+        let mut list = TodoList::new();
+        list.add("a").unwrap();
+        assert_eq!(list.clear_done(), 0);
+        assert_eq!(list.tasks().len(), 1);
     }
 
     #[test]

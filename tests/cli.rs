@@ -62,6 +62,37 @@ fn rm_removes_the_task() {
 }
 
 #[test]
+fn clear_done_removes_completed_tasks_and_keeps_ids() {
+    let f = TempFile::new("clear_done");
+    f.run(&["add", "a"]);
+    f.run(&["add", "b"]);
+    f.run(&["add", "c"]);
+    f.run(&["done", "1"]);
+    f.run(&["done", "3"]);
+    let out = f.run(&["clear-done"]);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), "removed 2 tasks\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 2: b\n");
+}
+
+#[test]
+fn clear_done_with_no_completed_tasks_removes_zero() {
+    let f = TempFile::new("clear_done_none");
+    f.run(&["add", "a"]);
+    let out = f.run(&["clear-done"]);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), "removed 0 tasks\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: a\n");
+}
+
+#[test]
+fn usage_lists_clear_done() {
+    let f = TempFile::new("usage_clear_done");
+    let out = f.run(&[]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("clear-done"));
+}
+
+#[test]
 fn empty_list_says_so() {
     let f = TempFile::new("empty");
     assert_eq!(stdout(&f.run(&["list"])), "no tasks\n");
