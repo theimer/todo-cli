@@ -3,11 +3,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::process::ExitCode;
 
-use todo::TodoList;
+use todo::{Task, TodoList};
 
 const USAGE: &str = "usage:
   todo add <title...> [--due YYYY-MM-DD]   add a task
-  todo list             show all tasks
+  todo list [--sort due]  show all tasks (--sort due: earliest due date first)
   todo done <id>        mark a task done
   todo rm <id>          remove a task
   todo clear-done       remove all completed tasks
@@ -67,11 +67,16 @@ fn run(args: &[String]) -> Result<(), Failure> {
             fs::write(&path, list.to_text())?;
             println!("added task {id}");
         }
-        Some("list") if args.len() == 1 => {
-            if list.tasks().is_empty() {
+        Some("list") if args.len() == 1 || (args.len() == 3 && args[1] == "--sort") => {
+            let tasks: Vec<&Task> = match args.get(2).map(String::as_str) {
+                None => list.tasks().iter().collect(),
+                Some("due") => list.sorted_by_due(),
+                Some(_) => return Err(Failure::Usage),
+            };
+            if tasks.is_empty() {
                 println!("no tasks");
             }
-            for t in list.tasks() {
+            for t in tasks {
                 let mark = if t.done { "x" } else { " " };
                 match &t.due {
                     Some(d) => println!("[{mark}] {}: {} (due {d})", t.id, t.title),
