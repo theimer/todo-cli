@@ -122,6 +122,43 @@ fn due_without_a_value_is_bad_usage() {
 }
 
 #[test]
+fn list_sort_due_orders_by_date_undated_last_ties_by_id() {
+    let f = TempFile::new("sort_due");
+    f.run(&["add", "none"]);
+    f.run(&["add", "late", "--due", "2028-01-01"]);
+    f.run(&["add", "early", "--due", "2027-01-01"]);
+    f.run(&["add", "tie", "--due", "2027-01-01"]);
+    assert_eq!(
+        stdout(&f.run(&["list", "--sort", "due"])),
+        "[ ] 3: early (due 2027-01-01)\n\
+         [ ] 4: tie (due 2027-01-01)\n\
+         [ ] 2: late (due 2028-01-01)\n\
+         [ ] 1: none\n"
+    );
+}
+
+#[test]
+fn plain_list_stays_in_id_order() {
+    let f = TempFile::new("plain_order");
+    f.run(&["add", "late", "--due", "2028-01-01"]);
+    f.run(&["add", "early", "--due", "2027-01-01"]);
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: late (due 2028-01-01)\n[ ] 2: early (due 2027-01-01)\n"
+    );
+}
+
+#[test]
+fn unknown_sort_key_is_bad_usage_and_usage_mentions_sort_due() {
+    let f = TempFile::new("bad_sort");
+    for args in [&["list", "--sort", "foo"][..], &["list", "--sort"]] {
+        let out = f.run(args);
+        assert_eq!(out.status.code(), Some(2), "args: {args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--sort due"));
+    }
+}
+
+#[test]
 fn old_task_files_still_load() {
     let f = TempFile::new("old_file");
     fs::write(&f.0, "1\t0\tbuy milk\n").unwrap();
