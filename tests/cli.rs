@@ -127,3 +127,39 @@ fn old_task_files_still_load() {
     fs::write(&f.0, "1\t0\tbuy milk\n").unwrap();
     assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: buy milk\n");
 }
+
+#[test]
+fn undo_reopens_a_done_task() {
+    let f = TempFile::new("undo");
+    f.run(&["add", "walk dog"]);
+    f.run(&["done", "1"]);
+    let out = f.run(&["undo", "1"]);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), "reopened task 1\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: walk dog\n");
+}
+
+#[test]
+fn undo_missing_task_is_an_error() {
+    let f = TempFile::new("undo_missing");
+    let out = f.run(&["undo", "9"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no task with id 9"));
+}
+
+#[test]
+fn undo_task_that_is_not_done_says_so_and_succeeds() {
+    let f = TempFile::new("undo_not_done");
+    f.run(&["add", "walk dog"]);
+    let out = f.run(&["undo", "1"]);
+    assert!(out.status.success());
+    assert_eq!(stdout(&out), "task 1 is not done\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: walk dog\n");
+}
+
+#[test]
+fn usage_lists_undo() {
+    let f = TempFile::new("usage_undo");
+    let out = f.run(&[]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("todo undo <id>"));
+}

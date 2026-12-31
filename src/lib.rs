@@ -125,6 +125,19 @@ impl TodoList {
         Ok(())
     }
 
+    /// Marks a done task as not done. Returns `true` if the task was done
+    /// (and is now reopened), `false` if it was not done to begin with.
+    pub fn reopen(&mut self, id: usize) -> Result<bool, TodoError> {
+        let task = self
+            .tasks
+            .iter_mut()
+            .find(|t| t.id == id)
+            .ok_or(TodoError::NotFound(id))?;
+        let was_done = task.done;
+        task.done = false;
+        Ok(was_done)
+    }
+
     pub fn remove(&mut self, id: usize) -> Result<Task, TodoError> {
         let index = self
             .tasks
@@ -228,6 +241,29 @@ mod tests {
         let id = list.add("buy milk").unwrap();
         list.complete(id).unwrap();
         assert!(list.tasks()[0].done);
+    }
+
+    #[test]
+    fn reopen_marks_done_task_not_done() {
+        let mut list = TodoList::new();
+        let id = list.add("buy milk").unwrap();
+        list.complete(id).unwrap();
+        assert_eq!(list.reopen(id), Ok(true));
+        assert!(!list.tasks()[0].done);
+    }
+
+    #[test]
+    fn reopen_task_that_is_not_done_reports_false() {
+        let mut list = TodoList::new();
+        let id = list.add("buy milk").unwrap();
+        assert_eq!(list.reopen(id), Ok(false));
+        assert!(!list.tasks()[0].done);
+    }
+
+    #[test]
+    fn reopen_missing_task_fails() {
+        let mut list = TodoList::new();
+        assert_eq!(list.reopen(7), Err(TodoError::NotFound(7)));
     }
 
     #[test]

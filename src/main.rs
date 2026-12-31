@@ -9,7 +9,8 @@ const USAGE: &str = "usage:
   todo add <title...> [--due YYYY-MM-DD]   add a task
   todo list             show all tasks
   todo done <id>        mark a task done
-  todo rm <id>          remove a task
+  todo undo <id>        reopen a task marked done
+  todo rm <id>         remove a task
 
 Tasks are saved to the file in $TODO_FILE, or ./todo.txt if it isn't set.";
 
@@ -78,13 +79,20 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 }
             }
         }
-        Some(cmd @ ("done" | "rm")) if args.len() == 2 => {
+        Some(cmd @ ("done" | "rm" | "undo")) if args.len() == 2 => {
             let id: usize = args[1]
                 .parse()
                 .map_err(|_| Failure::Error(format!("'{}' is not a task id", args[1])))?;
             if cmd == "done" {
                 list.complete(id)?;
                 println!("completed task {id}");
+            } else if cmd == "undo" {
+                if list.reopen(id)? {
+                    println!("reopened task {id}");
+                } else {
+                    println!("task {id} is not done");
+                    return Ok(());
+                }
             } else {
                 list.remove(id)?;
                 println!("removed task {id}");
