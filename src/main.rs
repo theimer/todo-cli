@@ -7,9 +7,10 @@ use todo::{Task, TodoList};
 
 const USAGE: &str = "usage:
   todo add <title...> [--due YYYY-MM-DD]   add a task
-  todo list [--sort due]   show all tasks (--sort due: earliest due date first)
+  todo list [--sort due]  show all tasks (--sort due: earliest due date first)
   todo done <id>        mark a task done
   todo rm <id>          remove a task
+  todo clear-done       remove all completed tasks
 
 Tasks are saved to the file in $TODO_FILE, or ./todo.txt if it isn't set.";
 
@@ -82,6 +83,11 @@ fn run(args: &[String]) -> Result<(), Failure> {
                     None => println!("[{mark}] {}: {}", t.id, t.title),
                 }
             }
+        }
+        Some("clear-done") if args.len() == 1 => {
+            let n = list.clear_done();
+            fs::write(&path, list.to_text())?;
+            println!("removed {n} tasks");
         }
         Some(cmd @ ("done" | "rm")) if args.len() == 2 => {
             let id: usize = args[1]
