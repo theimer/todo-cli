@@ -3,10 +3,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::process::ExitCode;
 
-use todo::{Task, TodoList};
+use todo::{Priority, Task, TodoList};
 
 const USAGE: &str = "usage:
   todo add <title...> [--due YYYY-MM-DD]   add a task
+      [--priority low|normal|high]         (default: normal)
   todo list [--sort due]                   show tasks (sort due: earliest first)
   todo done <id>                           mark a task done
   todo undo <id>                           reopen a task marked done
@@ -57,6 +58,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
         Some("add") if args.len() > 1 => {
             let mut words = Vec::new();
             let mut due: Option<&str> = None;
+            let mut priority: Option<&str> = None;
             let mut rest = args[1..].iter();
             while let Some(a) = rest.next() {
                 if a == "--due" {
@@ -64,11 +66,17 @@ fn run(args: &[String]) -> Result<(), Failure> {
                         Some(d) if due.is_none() => due = Some(d),
                         _ => return Err(Failure::Usage),
                     }
+                } else if a == "--priority" {
+                    match rest.next() {
+                        Some(p) if priority.is_none() => priority = Some(p),
+                        _ => return Err(Failure::Usage),
+                    }
                 } else {
                     words.push(a.as_str());
                 }
             }
-            let id = list.add_with_due(&words.join(" "), due)?;
+            let priority: Priority = priority.map(str::parse).transpose()?.unwrap_or_default();
+            let id = list.add_full(&words.join(" "), due, priority)?;
             fs::write(&path, list.to_text())?;
             println!("added task {id}");
         }
@@ -84,10 +92,15 @@ fn run(args: &[String]) -> Result<(), Failure> {
             }
             for t in tasks {
                 let mark = if t.done { "x" } else { " " };
-                match &t.due {
-                    Some(d) => println!("[{mark}] {}: {} (due {d})", t.id, t.title),
-                    None => println!("[{mark}] {}: {}", t.id, t.title),
-                }
+                let due = t
+                    .due
+                    .as_ref()
+                    .map_or(String::new(), |d| format!(" (due {d})"));
+                let prio = match t.priority {
+                    Priority::Normal => String::new(),
+                    p => format!(" [{}]", p.as_str()),
+                };
+                println!("[{mark}] {}: {}{due}{prio}", t.id, t.title);
             }
             let (total, done) = list.counts();
             println!("{total} tasks, {done} done");

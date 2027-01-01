@@ -2,9 +2,44 @@
 //!
 //! Tasks are stored as plain text, one task per line:
 //! `id<TAB>done<TAB>title`, where `done` is `0` or `1`. A task with a due
-//! date has a fourth field, `YYYY-MM-DD`. Lines without it still load.
+//! date has a fourth field, `YYYY-MM-DD`. A task with a priority other than
+//! `normal` has a fifth field (`low` or `high`); its fourth field is empty if
+//! there is no due date. Lines without the extra fields still load, and
+//! their priority is `normal`.
 
 use std::fmt;
+use std::str::FromStr;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Priority {
+    Low,
+    #[default]
+    Normal,
+    High,
+}
+
+impl Priority {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Priority::Low => "low",
+            Priority::Normal => "normal",
+            Priority::High => "high",
+        }
+    }
+}
+
+impl FromStr for Priority {
+    type Err = TodoError;
+
+    fn from_str(s: &str) -> Result<Self, TodoError> {
+        match s {
+            "low" => Ok(Priority::Low),
+            "normal" => Ok(Priority::Normal),
+            "high" => Ok(Priority::High),
+            _ => Err(TodoError::InvalidPriority(s.to_string())),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
@@ -12,12 +47,14 @@ pub struct Task {
     pub title: String,
     pub done: bool,
     pub due: Option<String>,
+    pub priority: Priority,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum TodoError {
     EmptyTitle,
     InvalidDate(String),
+    InvalidPriority(String),
     NotFound(usize),
     Parse { line: usize, reason: String },
 }
@@ -28,6 +65,9 @@ impl fmt::Display for TodoError {
             TodoError::EmptyTitle => write!(f, "task title cannot be empty"),
             TodoError::InvalidDate(d) => {
                 write!(f, "'{d}' is not a valid date (use YYYY-MM-DD)")
+            }
+            TodoError::InvalidPriority(p) => {
+                write!(f, "'{p}' is not a valid priority (use low, normal or high)")
             }
             TodoError::NotFound(id) => write!(f, "no task with id {id}"),
             TodoError::Parse { line, reason } => {
@@ -88,6 +128,16 @@ impl TodoList {
     /// Like `add`, with an optional `YYYY-MM-DD` due date. An invalid date
     /// is an error and nothing is added.
     pub fn add_with_due(&mut self, title: &str, due: Option<&str>) -> Result<usize, TodoError> {
+        self.add_full(title, due, Priority::Normal)
+    }
+
+    /// Like `add_with_due`, with a priority as well.
+    pub fn add_full(
+        &mut self,
+        title: &str,
+        due: Option<&str>,
+        priority: Priority,
+    ) -> Result<usize, TodoError> {
         if let Some(d) = due {
             validate_date(d)?;
         }
@@ -111,6 +161,7 @@ impl TodoList {
             title: title.to_string(),
             done: false,
             due: due.map(str::to_string),
+            priority,
         });
         Ok(id)
     }
@@ -180,9 +231,18 @@ impl TodoList {
     pub fn to_text(&self) -> String {
         self.tasks
             .iter()
-            .map(|t| match &t.due {
-                Some(d) => format!("{}\t{}\t{}\t{}\n", t.id, u8::from(t.done), t.title, d),
-                None => format!("{}\t{}\t{}\n", t.id, u8::from(t.done), t.title),
+            .map(|t| {
+                let done = u8::from(t.done);
+                match (&t.due, t.priority) {
+                    (Some(d), Priority::Normal) => {
+                        format!("{}\t{done}\t{}\t{d}\n", t.id, t.title)
+                    }
+                    (None, Priority::Normal) => format!("{}\t{done}\t{}\n", t.id, t.title),
+                    (d, p) => {
+                        let d = d.as_deref().unwrap_or("");
+                        format!("{}\t{done}\t{}\t{d}\t{}\n", t.id, t.title, p.as_str())
+                    }
+                }
             })
             .collect()
     }
@@ -197,7 +257,7 @@ impl TodoList {
                 line: i + 1,
                 reason: reason.to_string(),
             };
-            let mut parts = line.splitn(4, '\t');
+            let mut parts = line.splitn(5, '\t');
             let id = parts
                 .next()
                 .and_then(|s| s.parse::<usize>().ok())
@@ -209,17 +269,22 @@ impl TodoList {
             };
             let title = parts.next().ok_or_else(|| err("missing title"))?;
             let due = match parts.next() {
+                Some("") | None => None,
                 Some(d) => {
                     validate_date(d).map_err(|_| err("bad due date"))?;
                     Some(d.to_string())
                 }
-                None => None,
+            };
+            let priority = match parts.next() {
+                Some(p) => p.parse().map_err(|_| err("bad priority"))?,
+                None => Priority::Normal,
             };
             tasks.push(Task {
                 id,
                 title: title.to_string(),
                 done,
                 due,
+                priority,
             });
         }
         Ok(Self { tasks })
@@ -428,5 +493,61 @@ mod tests {
         let list = TodoList::from_text("1\t0\tbuy milk\n2\t1\twalk dog\n").unwrap();
         assert_eq!(list.tasks()[0].due, None);
         assert_eq!(list.tasks()[1].title, "walk dog");
+    }
+
+    #[test]
+    fn priority_parses_the_three_values_and_rejects_others() {
+        assert_eq!("low".parse(), Ok(Priority::Low));
+        assert_eq!("normal".parse(), Ok(Priority::Normal));
+        assert_eq!("high".parse(), Ok(Priority::High));
+        assert_eq!(
+            "urgent".parse::<Priority>(),
+            Err(TodoError::InvalidPriority("urgent".to_string()))
+        );
+        assert!("High".parse::<Priority>().is_err());
+    }
+
+    #[test]
+    fn tasks_default_to_normal_priority() {
+        let mut list = TodoList::new();
+        list.add("a").unwrap();
+        list.add_with_due("b", Some("2027-01-15")).unwrap();
+        assert!(list.tasks().iter().all(|t| t.priority == Priority::Normal));
+    }
+
+    #[test]
+    fn priorities_survive_a_round_trip_with_and_without_due_dates() {
+        let mut list = TodoList::new();
+        list.add_full("a", None, Priority::High).unwrap();
+        list.add_full("b", Some("2027-01-15"), Priority::Low)
+            .unwrap();
+        list.add_full("c", Some("2027-01-16"), Priority::Normal)
+            .unwrap();
+        list.add_full("d", None, Priority::Normal).unwrap();
+        let text = list.to_text();
+        assert_eq!(
+            text,
+            "1\t0\ta\t\thigh\n2\t0\tb\t2027-01-15\tlow\n\
+             3\t0\tc\t2027-01-16\n4\t0\td\n"
+        );
+        assert_eq!(TodoList::from_text(&text).unwrap(), list);
+    }
+
+    #[test]
+    fn old_files_with_and_without_due_dates_load_as_normal_priority() {
+        let list = TodoList::from_text("1\t0\ta\n2\t1\tb\t2027-01-15\n").unwrap();
+        assert!(list.tasks().iter().all(|t| t.priority == Priority::Normal));
+        assert_eq!(list.tasks()[1].due.as_deref(), Some("2027-01-15"));
+    }
+
+    #[test]
+    fn bad_priority_in_a_file_is_reported() {
+        assert_eq!(
+            TodoList::from_text("1\t0\ta\t\turgent\n"),
+            Err(TodoError::Parse {
+                line: 1,
+                reason: "bad priority".to_string()
+            })
+        );
     }
 }
