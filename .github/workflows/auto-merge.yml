@@ -1,12 +1,14 @@
 # Auto-merge for low-risk pull requests.
 #
 # Runs after the Claude Code Review workflow finishes on a pull request, and
-# turns on GitHub's auto-merge only if ALL of these are true:
+# merges it only if ALL of these are true:
 #   - the PR was opened by the coding agent (claude[bot]) from this repo
 #   - it is open, not a draft, and has no "hold" label
 #   - it changes none of the files in CODEOWNERS (those need a human)
 #   - the reviewer's comment on this commit says "No issues found"
-# GitHub then merges it by itself once the required checks (CI) pass.
+# It then waits for CI to pass, merges, and closes the issues the PR links
+# with "Closes #N". (GitHub skips that closing step for merges made with the
+# workflow's own token, so this workflow does it explicitly.)
 # Anything else is left for a human, with the reason in the job summary.
 name: Auto-merge low-risk PRs
 
@@ -18,6 +20,10 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
+
+concurrency:
+  group: auto-merge-${{ github.event.workflow_run.head_sha }}
 
 jobs:
   decide:
@@ -26,6 +32,7 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
@@ -46,7 +53,6 @@ jobs:
           if [ "$(jq -r '.head.sha' <<<"$info")" != "$HEAD_SHA" ]; then say "#$pr: has newer commits than this review. Skipping."; exit 0; fi
           if [ "$(jq -r '.draft' <<<"$info")" = "true" ]; then say "#$pr: is a draft. Skipping."; exit 0; fi
           if jq -e '[.labels[].name] | index("hold")' <<<"$info" >/dev/null; then say "#$pr: has the hold label. Skipping."; exit 0; fi
-          if [ "$(jq -r '.auto_merge != null' <<<"$info")" = "true" ]; then say "#$pr: auto-merge is already on."; exit 0; fi
 
           # Keep this list in step with .github/CODEOWNERS.
           owned=$(gh api "repos/$REPO/pulls/$pr/files" --paginate --jq '.[].filename' \
@@ -57,6 +63,35 @@ jobs:
             --jq "[.[] | select(.user.login==\"claude[bot]\" and (.body | startswith(\"## Code review\")) and .created_at >= \"$REVIEW_STARTED\")] | last | .body // \"\"")
           if ! grep -q "No issues found" <<<"$verdict"; then say "#$pr: the reviewer did not report \"No issues found\" for this commit. Needs a human."; exit 0; fi
 
-          gh pr merge "$pr" --repo "$REPO" --auto --merge
-          gh pr comment "$pr" --repo "$REPO" --body "Auto-merge enabled: opened by the agent, no owned files changed, and the reviewer found no issues. It will merge when CI passes. Add the \`hold\` label to stop it."
-          say "#$pr: auto-merge enabled."
+          gh pr comment "$pr" --repo "$REPO" --body "Auto-merge approved: opened by the agent, no owned files changed, and the reviewer found no issues. Merging when CI passes. Add the \`hold\` label to stop it."
+
+          # Wait up to 15 minutes for the required CI job ("check") on this commit.
+          result=""
+          for _ in $(seq 1 60); do
+            result=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=check" \
+              --jq '[.check_runs[] | select(.status=="completed")][0].conclusion // ""')
+            [ -n "$result" ] && break
+            sleep 15
+          done
+          if [ "$result" != "success" ]; then say "#$pr: CI result was '${result:-still running}'. Not merging."; exit 0; fi
+
+          # Check again: a label or a new push may have arrived while waiting.
+          info=$(gh api "repos/$REPO/pulls/$pr")
+          if [ "$(jq -r '.state' <<<"$info")" != "open" ]; then say "#$pr: no longer open. Nothing to do."; exit 0; fi
+          if jq -e '[.labels[].name] | index("hold")' <<<"$info" >/dev/null; then say "#$pr: hold label added while waiting. Not merging."; exit 0; fi
+
+          # --match-head-commit refuses the merge if anything was pushed since the review.
+          gh pr merge "$pr" --repo "$REPO" --merge --match-head-commit "$HEAD_SHA"
+          say "#$pr: merged."
+
+          # Close the issues this PR says it closes ("Closes #N").
+          issues=$(gh api graphql -F n="$pr" -f o="${REPO%%/*}" -f r="${REPO##*/}" -f query='
+            query($o: String!, $r: String!, $n: Int!) {
+              repository(owner: $o, name: $r) {
+                pullRequest(number: $n) { closingIssuesReferences(first: 20) { nodes { number } } }
+              }
+            }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[].number')
+          for i in $issues; do
+            gh issue close "$i" --repo "$REPO" --reason completed --comment "Closed by #$pr, which was auto-merged."
+            say "Closed issue #$i."
+          done
