@@ -7,7 +7,7 @@ use todo::{Task, TodoList};
 
 const USAGE: &str = "usage:
   todo add <title...> [--due YYYY-MM-DD]   add a task
-  todo list [--sort due]                   show tasks (--sort due: by due date)
+  todo list [--sort due]                   show tasks (sort due: earliest first)
   todo done <id>                           mark a task done
   todo undo <id>                           reopen a task marked done
   todo rm <id>                             remove a task
