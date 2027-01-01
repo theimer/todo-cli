@@ -1,0 +1,43 @@
+# A specialist reviewer: runs only when src/lib.rs changes, and checks one
+# thing in depth, whether old task files still load the same way.
+name: File format guardian
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+    paths:
+      - "src/lib.rs"
+
+jobs:
+  format-guardian:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Run file format guardian
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Review PRs the coding agent opens too; other bots are refused.
+          allowed_bots: 'claude'
+          prompt: |
+            You are a file-format compatibility reviewer for this repo.
+            Review only pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
+            Focus on one question: could a task file written before this
+            change fail to load, or load with different data, after it?
+            Check to_text and from_text in src/lib.rs and any change to Task.
+            Also check whether the tests include an old-format file.
+            Post exactly one comment on the PR with `gh pr comment`. Start it
+            with "Format: SAFE", "Format: AT RISK" or "Format: NOT AFFECTED",
+            then give your reasons in a few short bullet points.
+            Do not comment on style or anything else.
+          # Read the PR and comment on it; nothing else.
+          claude_args: '--allowed-tools "Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*)"'
