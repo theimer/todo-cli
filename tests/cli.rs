@@ -117,6 +117,29 @@ fn bad_usage_prints_help_and_exits_2() {
 }
 
 #[test]
+fn help_flags_print_usage_to_stdout_and_exit_0() {
+    let f = TempFile::new("help");
+    for flag in ["--help", "-h"] {
+        let out = f.run(&[flag]);
+        assert_eq!(out.status.code(), Some(0), "flag: {flag}");
+        assert!(stdout(&out).starts_with("usage:"), "flag: {flag}");
+        assert!(stdout(&out).contains("todo clear-done"), "flag: {flag}");
+        assert!(out.stderr.is_empty(), "flag: {flag}");
+    }
+}
+
+#[test]
+fn bad_usage_still_goes_to_stderr_with_nothing_on_stdout() {
+    let f = TempFile::new("usage_unchanged");
+    for args in [&[][..], &["--helpp"], &["-h", "extra"]] {
+        let out = f.run(args);
+        assert_eq!(out.status.code(), Some(2), "args: {args:?}");
+        assert!(out.stdout.is_empty(), "args: {args:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"));
+    }
+}
+
+#[test]
 fn add_with_due_date_and_list_shows_it() {
     let f = TempFile::new("due");
     let out = f.run(&["add", "buy", "--due", "2027-01-15", "milk"]);
