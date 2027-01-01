@@ -13,13 +13,14 @@ const USAGE: &str = "usage:
   todo undo <id>                           reopen a task marked done
   todo rm <id>                             remove a task
   todo clear-done                          remove all completed tasks
+  todo help                                show this help (same as --help)
   todo --version                           show the version
 
 Tasks are saved to the file in $TODO_FILE, or ./todo.txt if it isn't set.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
