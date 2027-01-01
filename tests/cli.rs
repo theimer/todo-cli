@@ -143,6 +143,17 @@ fn missing_task_is_an_error() {
 }
 
 #[test]
+fn non_numeric_task_id_is_a_clear_error() {
+    let f = TempFile::new("non_numeric_id");
+    let out = f.run(&["done", "abc"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim_end(),
+        "error: 'abc' is not a task id (ids are numbers, see todo list)"
+    );
+}
+
+#[test]
 fn bad_usage_prints_help_and_exits_2() {
     let f = TempFile::new("usage");
     for args in [&[][..], &["frobnicate"], &["add"], &["done"]] {
