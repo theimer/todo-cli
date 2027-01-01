@@ -231,3 +231,26 @@ fn usage_lists_undo() {
     let out = f.run(&[]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("todo undo <id>"));
 }
+
+#[test]
+fn usage_descriptions_share_one_column_and_lines_fit_80_chars() {
+    let f = TempFile::new("usage_alignment");
+    let out = f.run(&[]);
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    let mut columns = Vec::new();
+    for line in text.lines().filter(|l| l.starts_with("  todo ")) {
+        assert!(line.chars().count() <= 80, "line too long: {line:?}");
+        let body = &line[2..];
+        let gap = body.find("  ").expect("no description gap");
+        let spaces = body[gap..].len() - body[gap..].trim_start_matches(' ').len();
+        columns.push((2 + gap + spaces, line));
+    }
+    assert!(
+        columns.len() >= 6,
+        "expected all command lines: {columns:?}"
+    );
+    let first = columns[0].0;
+    for (col, line) in &columns {
+        assert_eq!(*col, first, "misaligned description: {line:?}");
+    }
+}

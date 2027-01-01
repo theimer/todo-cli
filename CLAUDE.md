@@ -35,10 +35,11 @@ Put `Closes #<issue number>` in the description. Never merge it yourself.
 In the PR description, include:
 1. What changed and why, in two or three sentences.
 2. How you tested it.
-3. Anything you were unsure about or chose not to do.
+3. Anything you were unsure about or chose not to do. If there's nothing, write 'Nothing.'
 
 ## Lessons learned
 
 Add a line here each time an agent makes a mistake worth preventing.
 
-- (none yet)
+- Usage text is checked by a test: keep every description in one
+  column and every line at most 80 characters.
