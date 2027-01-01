@@ -327,3 +327,77 @@ fn usage_descriptions_share_one_column_and_lines_fit_80_chars() {
         assert_eq!(*col, first, "misaligned description: {line:?}");
     }
 }
+
+#[test]
+fn add_with_each_priority_and_list_shows_it() {
+    let f = TempFile::new("prio");
+    assert!(f.run(&["add", "a", "--priority", "high"]).status.success());
+    assert!(f.run(&["add", "--priority", "low", "b"]).status.success());
+    assert!(f
+        .run(&["add", "c", "--priority", "normal"])
+        .status
+        .success());
+    assert!(f.run(&["add", "d"]).status.success());
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: a [high]\n[ ] 2: b [low]\n[ ] 3: c\n[ ] 4: d\n4 tasks, 0 done\n"
+    );
+}
+
+#[test]
+fn priority_combines_with_due_in_either_order() {
+    let f = TempFile::new("prio_due");
+    f.run(&[
+        "add",
+        "buy milk",
+        "--due",
+        "2027-01-15",
+        "--priority",
+        "high",
+    ]);
+    f.run(&["add", "--priority", "low", "--due", "2027-02-01", "walk"]);
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: buy milk (due 2027-01-15) [high]\n\
+         [ ] 2: walk (due 2027-02-01) [low]\n2 tasks, 0 done\n"
+    );
+}
+
+#[test]
+fn invalid_priority_is_an_error_and_adds_nothing() {
+    let f = TempFile::new("bad_prio");
+    let out = f.run(&["add", "x", "--priority", "urgent"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("urgent"));
+    assert_eq!(stdout(&f.run(&["list"])), "no tasks\n");
+}
+
+#[test]
+fn priority_without_value_or_given_twice_is_bad_usage() {
+    let f = TempFile::new("prio_usage");
+    for args in [
+        &["add", "x", "--priority"][..],
+        &["add", "x", "--priority", "low", "--priority", "high"],
+    ] {
+        assert_eq!(f.run(args).status.code(), Some(2), "args: {args:?}");
+    }
+    assert_eq!(stdout(&f.run(&["list"])), "no tasks\n");
+}
+
+#[test]
+fn old_files_load_with_normal_priority_and_priorities_persist() {
+    let f = TempFile::new("prio_old");
+    fs::write(&f.0, "1\t0\ta\n2\t0\tb\t2027-01-15\n").unwrap();
+    f.run(&["add", "c", "--priority", "high"]);
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: a\n[ ] 2: b (due 2027-01-15)\n[ ] 3: c [high]\n3 tasks, 0 done\n"
+    );
+}
+
+#[test]
+fn usage_mentions_priority() {
+    let f = TempFile::new("usage_prio");
+    let out = f.run(&[]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--priority"));
+}
