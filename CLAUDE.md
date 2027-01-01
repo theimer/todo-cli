@@ -41,4 +41,5 @@ In the PR description, include:
 
 Add a line here each time an agent makes a mistake worth preventing.
 
-- (none yet)
+- Usage text is checked by a test: keep every description in one
+  column and every line at most 80 characters.
