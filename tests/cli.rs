@@ -176,6 +176,26 @@ fn help_flags_print_usage_to_stdout_and_exit_0() {
 }
 
 #[test]
+fn help_subcommand_prints_same_text_as_help_flag_and_exits_0() {
+    let f = TempFile::new("help_subcommand");
+    let flag = f.run(&["--help"]);
+    let out = f.run(&["help"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stdout(&out), stdout(&flag));
+    assert!(stdout(&out).contains("todo help"));
+    assert!(out.stderr.is_empty());
+}
+
+#[test]
+fn help_subcommand_with_extra_argument_is_bad_usage() {
+    let f = TempFile::new("help_extra");
+    let out = f.run(&["help", "extra"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("usage:"));
+}
+
+#[test]
 fn version_flags_print_version_to_stdout_and_exit_0() {
     let f = TempFile::new("version");
     let expected = format!("todo {}\n", env!("CARGO_PKG_VERSION"));
