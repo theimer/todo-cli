@@ -76,6 +76,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             };
             if tasks.is_empty() {
                 println!("no tasks");
+                return Ok(());
             }
             for t in tasks {
                 let mark = if t.done { "x" } else { " " };
@@ -84,6 +85,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
                     None => println!("[{mark}] {}: {}", t.id, t.title),
                 }
             }
+            let (total, done) = list.counts();
+            println!("{total} tasks, {done} done");
         }
         Some("clear-done") if args.len() == 1 => {
             let n = list.clear_done();

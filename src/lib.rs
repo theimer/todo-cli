@@ -159,6 +159,12 @@ impl TodoList {
         &self.tasks
     }
 
+    /// Returns `(total, done)`: the number of tasks and how many are done.
+    pub fn counts(&self) -> (usize, usize) {
+        let done = self.tasks.iter().filter(|t| t.done).count();
+        (self.tasks.len(), done)
+    }
+
     /// Tasks ordered by due date, earliest first. Tasks without a due date
     /// come last, and ties are ordered by id.
     pub fn sorted_by_due(&self) -> Vec<&Task> {
@@ -399,6 +405,22 @@ mod tests {
         list.add("a").unwrap();
         assert_eq!(list.clear_done(), 0);
         assert_eq!(list.tasks().len(), 1);
+    }
+
+    #[test]
+    fn counts_of_an_empty_list_are_zero() {
+        assert_eq!(TodoList::new().counts(), (0, 0));
+    }
+
+    #[test]
+    fn counts_reports_total_and_done() {
+        let mut list = TodoList::new();
+        list.add("a").unwrap();
+        list.add("b").unwrap();
+        list.add("c").unwrap();
+        assert_eq!(list.counts(), (3, 0));
+        list.complete(2).unwrap();
+        assert_eq!(list.counts(), (3, 1));
     }
 
     #[test]

@@ -41,7 +41,10 @@ fn add_then_list_shows_the_task() {
     let out = f.run(&["add", "buy", "milk"]);
     assert!(out.status.success());
     assert_eq!(stdout(&out), "added task 1\n");
-    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: buy milk\n");
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: buy milk\n1 tasks, 0 done\n"
+    );
 }
 
 #[test]
@@ -49,7 +52,10 @@ fn done_marks_the_task_and_persists() {
     let f = TempFile::new("done");
     f.run(&["add", "walk dog"]);
     assert!(f.run(&["done", "1"]).status.success());
-    assert_eq!(stdout(&f.run(&["list"])), "[x] 1: walk dog\n");
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[x] 1: walk dog\n1 tasks, 1 done\n"
+    );
 }
 
 #[test]
@@ -58,7 +64,7 @@ fn rm_removes_the_task() {
     f.run(&["add", "a"]);
     f.run(&["add", "b"]);
     assert!(f.run(&["rm", "1"]).status.success());
-    assert_eq!(stdout(&f.run(&["list"])), "[ ] 2: b\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 2: b\n1 tasks, 0 done\n");
 }
 
 #[test]
@@ -72,7 +78,7 @@ fn clear_done_removes_completed_tasks_and_keeps_ids() {
     let out = f.run(&["clear-done"]);
     assert!(out.status.success());
     assert_eq!(stdout(&out), "removed 2 tasks\n");
-    assert_eq!(stdout(&f.run(&["list"])), "[ ] 2: b\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 2: b\n1 tasks, 0 done\n");
 }
 
 #[test]
@@ -82,7 +88,7 @@ fn clear_done_with_no_completed_tasks_removes_zero() {
     let out = f.run(&["clear-done"]);
     assert!(out.status.success());
     assert_eq!(stdout(&out), "removed 0 tasks\n");
-    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: a\n");
+    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: a\n1 tasks, 0 done\n");
 }
 
 #[test]
@@ -96,6 +102,36 @@ fn usage_lists_clear_done() {
 fn empty_list_says_so() {
     let f = TempFile::new("empty");
     assert_eq!(stdout(&f.run(&["list"])), "no tasks\n");
+}
+
+#[test]
+fn list_ends_with_a_summary_line() {
+    let f = TempFile::new("summary");
+    f.run(&["add", "a"]);
+    f.run(&["add", "b"]);
+    f.run(&["add", "c"]);
+    f.run(&["done", "2"]);
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: a\n[x] 2: b\n[ ] 3: c\n3 tasks, 1 done\n"
+    );
+}
+
+#[test]
+fn list_sort_due_ends_with_the_same_summary_line() {
+    let f = TempFile::new("summary_sort");
+    f.run(&["add", "a", "--due", "2027-01-01"]);
+    f.run(&["add", "b"]);
+    f.run(&["done", "1"]);
+    let out = stdout(&f.run(&["list", "--sort", "due"]));
+    assert_eq!(out.lines().last(), Some("2 tasks, 1 done"));
+}
+
+#[test]
+fn empty_list_has_no_summary_line() {
+    let f = TempFile::new("summary_empty");
+    assert_eq!(stdout(&f.run(&["list"])), "no tasks\n");
+    assert_eq!(stdout(&f.run(&["list", "--sort", "due"])), "no tasks\n");
 }
 
 #[test]
@@ -123,7 +159,7 @@ fn add_with_due_date_and_list_shows_it() {
     assert!(out.status.success());
     assert_eq!(
         stdout(&f.run(&["list"])),
-        "[ ] 1: buy milk (due 2027-01-15)\n"
+        "[ ] 1: buy milk (due 2027-01-15)\n1 tasks, 0 done\n"
     );
 }
 
@@ -134,7 +170,10 @@ fn due_flag_can_come_first_and_leap_day_works() {
         .run(&["add", "--due", "2028-02-29", "party"])
         .status
         .success());
-    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: party (due 2028-02-29)\n");
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: party (due 2028-02-29)\n1 tasks, 0 done\n"
+    );
 }
 
 #[test]
@@ -164,7 +203,8 @@ fn list_sort_due_orders_by_date_undated_last_ties_by_id() {
         "[ ] 3: early (due 2027-01-01)\n\
          [ ] 4: tie (due 2027-01-01)\n\
          [ ] 2: late (due 2028-01-01)\n\
-         [ ] 1: none\n"
+         [ ] 1: none\n\
+         4 tasks, 0 done\n"
     );
 }
 
@@ -175,7 +215,8 @@ fn plain_list_stays_in_id_order() {
     f.run(&["add", "early", "--due", "2027-01-01"]);
     assert_eq!(
         stdout(&f.run(&["list"])),
-        "[ ] 1: late (due 2028-01-01)\n[ ] 2: early (due 2027-01-01)\n"
+        "[ ] 1: late (due 2028-01-01)\n[ ] 2: early (due 2027-01-01)\n\
+         2 tasks, 0 done\n"
     );
 }
 
@@ -193,7 +234,10 @@ fn unknown_sort_key_is_bad_usage_and_usage_mentions_sort_due() {
 fn old_task_files_still_load() {
     let f = TempFile::new("old_file");
     fs::write(&f.0, "1\t0\tbuy milk\n").unwrap();
-    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: buy milk\n");
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: buy milk\n1 tasks, 0 done\n"
+    );
 }
 
 #[test]
@@ -204,7 +248,10 @@ fn undo_reopens_a_done_task() {
     let out = f.run(&["undo", "1"]);
     assert!(out.status.success());
     assert_eq!(stdout(&out), "reopened task 1\n");
-    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: walk dog\n");
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: walk dog\n1 tasks, 0 done\n"
+    );
 }
 
 #[test]
@@ -222,7 +269,10 @@ fn undo_task_that_is_not_done_says_so_and_succeeds() {
     let out = f.run(&["undo", "1"]);
     assert!(out.status.success());
     assert_eq!(stdout(&out), "task 1 is not done\n");
-    assert_eq!(stdout(&f.run(&["list"])), "[ ] 1: walk dog\n");
+    assert_eq!(
+        stdout(&f.run(&["list"])),
+        "[ ] 1: walk dog\n1 tasks, 0 done\n"
+    );
 }
 
 #[test]
