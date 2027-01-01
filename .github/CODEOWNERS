@@ -1,0 +1,17 @@
+# Risk tiers for the review gate. Paths listed here need approval from
+# their owner before merging; everything else can merge when CI passes.
+# When several lines match a file, the last matching line wins.
+
+# Tier 1: the factory itself. Changes here alter how the agent works,
+# what checks run, and who reviews what.
+/.github/        @theimer
+/CLAUDE.md       @theimer
+
+# Tier 2: the data. lib.rs owns the task file format; a mistake here can
+# make existing task files unreadable.
+/src/lib.rs      @theimer
+
+# Tier 2: dependencies. CLAUDE.md forbids new ones; this makes sure a
+# human sees it if one slips in.
+/Cargo.toml      @theimer
+/Cargo.lock      @theimer
