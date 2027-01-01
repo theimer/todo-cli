@@ -176,6 +176,25 @@ fn help_flags_print_usage_to_stdout_and_exit_0() {
 }
 
 #[test]
+fn version_flags_print_version_to_stdout_and_exit_0() {
+    let f = TempFile::new("version");
+    let expected = format!("todo {}\n", env!("CARGO_PKG_VERSION"));
+    for flag in ["--version", "-V"] {
+        let out = f.run(&[flag]);
+        assert_eq!(out.status.code(), Some(0), "flag: {flag}");
+        assert_eq!(stdout(&out), expected, "flag: {flag}");
+        assert!(out.stderr.is_empty(), "flag: {flag}");
+    }
+}
+
+#[test]
+fn usage_mentions_version() {
+    let f = TempFile::new("usage_version");
+    let out = f.run(&[]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("todo --version"));
+}
+
+#[test]
 fn bad_usage_still_goes_to_stderr_with_nothing_on_stdout() {
     let f = TempFile::new("usage_unchanged");
     for args in [&[][..], &["--helpp"], &["-h", "extra"]] {
