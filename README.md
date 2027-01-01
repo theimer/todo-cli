@@ -1,6 +1,6 @@
 # todo: a practice software factory
 
-A tiny Rust to-do CLI. The app is deliberately simple; the point is the
+A fork of a tiny Rust to-do CLI. The app is deliberately simple; the point is the
 factory around it: tests, CI, agent rules, and specs.
 
 ```
