@@ -111,9 +111,12 @@ fn run(args: &[String]) -> Result<(), Failure> {
             println!("removed {n} tasks");
         }
         Some(cmd @ ("done" | "rm" | "undo")) if args.len() == 2 => {
-            let id: usize = args[1]
-                .parse()
-                .map_err(|_| Failure::Error(format!("'{}' is not a task id", args[1])))?;
+            let id: usize = args[1].parse().map_err(|_| {
+                Failure::Error(format!(
+                    "'{}' is not a task id (ids are numbers, see todo list)",
+                    args[1]
+                ))
+            })?;
             if cmd == "done" {
                 list.complete(id)?;
                 println!("completed task {id}");
