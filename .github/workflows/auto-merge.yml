@@ -1,0 +1,62 @@
+# Auto-merge for low-risk pull requests.
+#
+# Runs after the Claude Code Review workflow finishes on a pull request, and
+# turns on GitHub's auto-merge only if ALL of these are true:
+#   - the PR was opened by the coding agent (claude[bot]) from this repo
+#   - it is open, not a draft, and has no "hold" label
+#   - it changes none of the files in CODEOWNERS (those need a human)
+#   - the reviewer's comment on this commit says "No issues found"
+# GitHub then merges it by itself once the required checks (CI) pass.
+# Anything else is left for a human, with the reason in the job summary.
+name: Auto-merge low-risk PRs
+
+on:
+  workflow_run:
+    workflows: ["Claude Code Review"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  decide:
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      REVIEW_STARTED: ${{ github.event.workflow_run.run_started_at }}
+    steps:
+      - name: Decide whether this PR can merge on its own
+        run: |
+          set -euo pipefail
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+
+          pr=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '[.[] | select(.state=="open")][0].number // empty')
+          if [ -z "$pr" ]; then say "No open PR for $HEAD_SHA. Nothing to do."; exit 0; fi
+          info=$(gh api "repos/$REPO/pulls/$pr")
+
+          author=$(jq -r '.user.login' <<<"$info")
+          if [ "$author" != "claude[bot]" ]; then say "#$pr: opened by $author, not the agent. Leaving it for a human."; exit 0; fi
+          if [ "$(jq -r '.head.sha' <<<"$info")" != "$HEAD_SHA" ]; then say "#$pr: has newer commits than this review. Skipping."; exit 0; fi
+          if [ "$(jq -r '.draft' <<<"$info")" = "true" ]; then say "#$pr: is a draft. Skipping."; exit 0; fi
+          if jq -e '[.labels[].name] | index("hold")' <<<"$info" >/dev/null; then say "#$pr: has the hold label. Skipping."; exit 0; fi
+          if [ "$(jq -r '.auto_merge != null' <<<"$info")" = "true" ]; then say "#$pr: auto-merge is already on."; exit 0; fi
+
+          # Keep this list in step with .github/CODEOWNERS.
+          owned=$(gh api "repos/$REPO/pulls/$pr/files" --paginate --jq '.[].filename' \
+            | grep -E '^(\.github/|CLAUDE\.md$|src/lib\.rs$|Cargo\.(toml|lock)$)' || true)
+          if [ -n "$owned" ]; then say "#$pr: changes owned files ($(echo $owned)). Needs code owner review."; exit 0; fi
+
+          verdict=$(gh api "repos/$REPO/issues/$pr/comments" --paginate \
+            --jq "[.[] | select(.user.login==\"claude[bot]\" and (.body | startswith(\"## Code review\")) and .created_at >= \"$REVIEW_STARTED\")] | last | .body // \"\"")
+          if ! grep -q "No issues found" <<<"$verdict"; then say "#$pr: the reviewer did not report \"No issues found\" for this commit. Needs a human."; exit 0; fi
+
+          gh pr merge "$pr" --repo "$REPO" --auto --merge
+          gh pr comment "$pr" --repo "$REPO" --body "Auto-merge enabled: opened by the agent, no owned files changed, and the reviewer found no issues. It will merge when CI passes. Add the \`hold\` label to stop it."
+          say "#$pr: auto-merge enabled."
